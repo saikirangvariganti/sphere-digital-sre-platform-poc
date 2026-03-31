@@ -1,0 +1,119 @@
+# Prometheus Alerting Rules — Multi-Window Burn Rate
+# Based on Google SRE Workbook multi-window, multi-burn-rate approach
+
+groups:
+  - name: slo_burn_rate_alerts
+    rules:
+      # --- API Gateway: Critical (14.4x burn rate) ---
+      - alert: APIGatewayHighBurnRateCritical
+        expr: |
+          slo:api_gateway:burn_rate:5m > 14.4
+          and
+          slo:api_gateway:burn_rate:1h > 14.4
+        for: 2m
+        labels:
+          severity: critical
+          service: api-gateway
+          slo: availability
+        annotations:
+          summary: "API Gateway burning error budget at 14.4x rate"
+          description: |
+            The API gateway is consuming error budget at {{ $value }}x the sustainable rate.
+            At this rate, the 30-day error budget will be exhausted in {{ printf "%.1f" (divide 720 $value) }} hours.
+            Immediate investigation required.
+          runbook_url: "https://runbooks.internal/api-gateway-high-burn-rate"
+          dashboard_url: "https://grafana.internal/d/slo-burn-rate/api-gateway"
+
+      # --- API Gateway: Warning (6x burn rate) ---
+      - alert: APIGatewayHighBurnRateWarning
+        expr: |
+          slo:api_gateway:burn_rate:30m > 6.0
+          and
+          slo:api_gateway:burn_rate:6h > 6.0
+        for: 5m
+        labels:
+          severity: warning
+          service: api-gateway
+          slo: availability
+        annotations:
+          summary: "API Gateway burning error budget at 6x rate"
+          description: |
+            Elevated error rate on API gateway. Budget consumption at {{ $value }}x sustainable rate.
+          runbook_url: "https://runbooks.internal/api-gateway-elevated-errors"
+
+      # --- API Gateway: Ticket (1x burn rate, slow leak) ---
+      - alert: APIGatewayBurnRateTicket
+        expr: |
+          slo:api_gateway:burn_rate:6h > 1.0
+          and
+          slo:api_gateway:burn_rate:1d > 1.0
+        for: 30m
+        labels:
+          severity: ticket
+          service: api-gateway
+          slo: availability
+        annotations:
+          summary: "API Gateway slow error budget consumption"
+          description: "Persistent low-level errors consuming budget. Create ticket for investigation."
+
+      # --- Payment Service: Critical ---
+      - alert: PaymentServiceHighBurnRateCritical
+        expr: |
+          slo:payment:burn_rate:5m > 14.4
+          and
+          slo:payment:burn_rate:1h > 14.4
+        for: 1m
+        labels:
+          severity: critical
+          service: payment
+          slo: availability
+        annotations:
+          summary: "Payment service burning error budget at critical rate"
+          runbook_url: "https://runbooks.internal/payment-critical"
+
+      # --- Latency SLO Alerts ---
+      - alert: APIGatewayHighLatency
+        expr: sli:api_gateway:latency_p99:rate5m > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: api-gateway
+          slo: latency
+        annotations:
+          summary: "API Gateway p99 latency exceeds 500ms SLO"
+          description: "Current p99 latency: {{ $value }}s"
+
+      # --- Infrastructure Alerts ---
+      - alert: KubernetesNodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kubernetes node {{ $labels.node }} not ready"
+
+      - alert: KubernetesPodCrashLooping
+        expr: rate(kube_pod_container_status_restarts_total[15m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} crash-looping"
+
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Memory usage above 90% on {{ $labels.instance }}"

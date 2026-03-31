@@ -1,0 +1,132 @@
+{
+  "dashboard": {
+    "title": "SLO Burn Rate Dashboard",
+    "uid": "slo-burn-rate",
+    "timezone": "utc",
+    "refresh": "30s",
+    "panels": [
+      {
+        "title": "API Gateway — Error Budget Remaining",
+        "type": "gauge",
+        "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+        "targets": [
+          {
+            "expr": "slo:api_gateway:error_budget_remaining:ratio * 100",
+            "legendFormat": "Budget Remaining %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100,
+            "thresholds": {
+              "steps": [
+                { "color": "red", "value": 0 },
+                { "color": "orange", "value": 25 },
+                { "color": "yellow", "value": 50 },
+                { "color": "green", "value": 75 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "API Gateway — Availability SLI (30d)",
+        "type": "stat",
+        "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+        "targets": [
+          {
+            "expr": "sli:api_gateway:availability:rate30d * 100",
+            "legendFormat": "Availability %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "decimals": 4,
+            "thresholds": {
+              "steps": [
+                { "color": "red", "value": 99.0 },
+                { "color": "orange", "value": 99.9 },
+                { "color": "green", "value": 99.95 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "API Gateway — Burn Rate (Multi-Window)",
+        "type": "timeseries",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+        "targets": [
+          { "expr": "slo:api_gateway:burn_rate:5m", "legendFormat": "5m burn rate" },
+          { "expr": "slo:api_gateway:burn_rate:1h", "legendFormat": "1h burn rate" },
+          { "expr": "slo:api_gateway:burn_rate:6h", "legendFormat": "6h burn rate" }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": { "thresholdsStyle": { "mode": "line" } },
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": 0 },
+                { "color": "orange", "value": 6 },
+                { "color": "red", "value": 14.4 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "API Gateway — Request Rate",
+        "type": "timeseries",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+        "targets": [
+          { "expr": "sum(rate(http_requests_total{service=\"api-gateway\"}[5m]))", "legendFormat": "Total RPS" },
+          { "expr": "sum(rate(http_requests_total{service=\"api-gateway\",code=~\"5..\"}[5m]))", "legendFormat": "5xx RPS" }
+        ]
+      },
+      {
+        "title": "API Gateway — Latency Distribution",
+        "type": "timeseries",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+        "targets": [
+          { "expr": "sli:api_gateway:latency_p50:rate5m * 1000", "legendFormat": "p50 (ms)" },
+          { "expr": "sli:api_gateway:latency_p99:rate5m * 1000", "legendFormat": "p99 (ms)" }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "ms",
+            "thresholds": {
+              "steps": [
+                { "color": "green", "value": 0 },
+                { "color": "orange", "value": 300 },
+                { "color": "red", "value": 500 }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "title": "Payment Service — Availability SLI (30d)",
+        "type": "stat",
+        "gridPos": { "h": 6, "w": 6, "x": 0, "y": 16 },
+        "targets": [
+          {
+            "expr": "sli:payment:availability:rate30d * 100",
+            "legendFormat": "Availability %"
+          }
+        ]
+      },
+      {
+        "title": "Payment Service — Burn Rate",
+        "type": "timeseries",
+        "gridPos": { "h": 8, "w": 12, "x": 6, "y": 16 },
+        "targets": [
+          { "expr": "slo:payment:burn_rate:5m", "legendFormat": "5m burn rate" },
+          { "expr": "slo:payment:burn_rate:1h", "legendFormat": "1h burn rate" }
+        ]
+      }
+    ]
+  }
+}

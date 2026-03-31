@@ -1,0 +1,94 @@
+# SLI/SLO Definitions for Platform Services
+# These drive error budget policies and reliability investment decisions
+
+services:
+  api-gateway:
+    description: "Primary API gateway serving external traffic"
+    tier: critical
+    slis:
+      availability:
+        description: "Proportion of successful HTTP requests (non-5xx)"
+        query: |
+          sum(rate(http_requests_total{service="api-gateway",code!~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{service="api-gateway"}[5m]))
+      latency_p99:
+        description: "99th percentile request latency"
+        query: |
+          histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{service="api-gateway"}[5m])) by (le))
+      latency_p50:
+        description: "50th percentile request latency"
+        query: |
+          histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{service="api-gateway"}[5m])) by (le))
+    slos:
+      availability:
+        target: 99.95
+        window: 30d
+        burn_rate_thresholds:
+          - severity: critical
+            short_window: 5m
+            long_window: 1h
+            factor: 14.4
+          - severity: warning
+            short_window: 30m
+            long_window: 6h
+            factor: 6.0
+          - severity: ticket
+            short_window: 6h
+            long_window: 3d
+            factor: 1.0
+      latency_p99:
+        target_ms: 500
+        window: 30d
+      latency_p50:
+        target_ms: 100
+        window: 30d
+    error_budget:
+      monthly_budget_minutes: 21.6  # 30 days * 24h * 60m * 0.0005
+      policy:
+        - threshold_pct: 50
+          action: "Freeze non-critical deployments"
+        - threshold_pct: 25
+          action: "All engineering focus on reliability"
+        - threshold_pct: 0
+          action: "Full deployment freeze until budget replenishes"
+
+  payment-service:
+    description: "Payment processing service"
+    tier: critical
+    slis:
+      availability:
+        query: |
+          sum(rate(grpc_server_handled_total{service="payment",grpc_code!="Internal"}[5m]))
+          /
+          sum(rate(grpc_server_handled_total{service="payment"}[5m]))
+      latency_p99:
+        query: |
+          histogram_quantile(0.99, sum(rate(grpc_server_handling_seconds_bucket{service="payment"}[5m])) by (le))
+    slos:
+      availability:
+        target: 99.99
+        window: 30d
+      latency_p99:
+        target_ms: 200
+        window: 30d
+
+  data-pipeline:
+    description: "Batch data processing pipeline"
+    tier: standard
+    slis:
+      freshness:
+        description: "Data freshness — time since last successful pipeline run"
+        query: |
+          time() - max(pipeline_last_success_timestamp{service="data-pipeline"})
+      throughput:
+        description: "Records processed per minute"
+        query: |
+          sum(rate(pipeline_records_processed_total{service="data-pipeline"}[5m])) * 60
+    slos:
+      freshness:
+        target_minutes: 60
+        window: 30d
+      throughput:
+        target_rpm: 10000
+        window: 30d

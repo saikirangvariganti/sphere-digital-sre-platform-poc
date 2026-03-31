@@ -1,0 +1,97 @@
+name: SRE Platform CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  TF_VERSION: "1.5.7"
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  lint-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Terraform Validate (Dev)
+        working-directory: terraform/environments/dev
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: YAML Lint
+        run: |
+          pip install yamllint
+          yamllint -c .yamllint.yaml observability/ slo/ deployments/ kubernetes/
+
+      - name: Kubernetes Manifest Validation
+        run: |
+          pip install kubernetes-validate
+          find kubernetes/ deployments/ -name "*.yaml" -exec kubernetes-validate {} \;
+
+  test:
+    runs-on: ubuntu-latest
+    needs: lint-and-validate
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Dependencies
+        run: pip install pytest pyyaml jsonschema
+
+      - name: Run Unit Tests
+        run: python -m pytest tests/unit/ -v --tb=short
+
+      - name: Run Integration Tests
+        run: python -m pytest tests/integration/ -v --tb=short
+
+  security-scan:
+    runs-on: ubuntu-latest
+    needs: lint-and-validate
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Terraform Security Scan (tfsec)
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: terraform/
+
+      - name: Kubernetes Security Scan (kubesec)
+        run: |
+          curl -sSL https://github.com/controlplaneio/kubesec/releases/download/v2.13.0/kubesec_linux_amd64.tar.gz | tar xz
+          find kubernetes/ deployments/ -name "*.yaml" -exec ./kubesec scan {} \;
+
+  deploy-dev:
+    runs-on: ubuntu-latest
+    needs: [test, security-scan]
+    if: github.ref == 'refs/heads/develop'
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to Dev
+        run: echo "Deploy to dev environment via ArgoCD sync"
+
+  deploy-prod:
+    runs-on: ubuntu-latest
+    needs: [test, security-scan]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to Production (Canary)
+        run: echo "Trigger canary rollout via Argo Rollouts"

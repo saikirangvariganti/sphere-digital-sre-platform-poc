@@ -1,0 +1,109 @@
+# Argo Rollouts Blue-Green Deployment
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: payment-service
+  namespace: production
+spec:
+  replicas: 3
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+    spec:
+      containers:
+        - name: payment-service
+          image: registry.internal/payment-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: "1"
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          readinessProbe:
+            grpc:
+              port: 9090
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            grpc:
+              port: 9090
+            initialDelaySeconds: 30
+            periodSeconds: 30
+  strategy:
+    blueGreen:
+      activeService: payment-service-active
+      previewService: payment-service-preview
+      autoPromotionEnabled: false
+      scaleDownDelaySeconds: 300
+      prePromotionAnalysis:
+        templates:
+          - templateName: blue-green-smoke-test
+        args:
+          - name: service-name
+            value: payment-service
+      postPromotionAnalysis:
+        templates:
+          - templateName: blue-green-post-deploy
+        args:
+          - name: service-name
+            value: payment-service
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: blue-green-smoke-test
+  namespace: production
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: smoke-test
+      count: 1
+      provider:
+        job:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: smoke-test
+                    image: registry.internal/smoke-tests:latest
+                    command: ["python", "-m", "pytest", "smoke/", "-v"]
+                    env:
+                      - name: TARGET_SERVICE
+                        value: "{{args.service-name}}-preview"
+                restartPolicy: Never
+            backoffLimit: 2
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: blue-green-post-deploy
+  namespace: production
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: error-rate-post-deploy
+      interval: 60s
+      count: 5
+      successCondition: result[0] < 0.01
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring:9090
+          query: |
+            sum(rate(grpc_server_handled_total{service="{{args.service-name}}",grpc_code="Internal"}[5m]))
+            /
+            sum(rate(grpc_server_handled_total{service="{{args.service-name}}"}[5m]))

@@ -1,0 +1,93 @@
+# Prometheus Recording Rules for SLO Calculation
+# These pre-compute SLI values and error budget burn rates
+
+groups:
+  - name: slo_recording_rules
+    interval: 30s
+    rules:
+      # --- API Gateway Availability SLI ---
+      - record: sli:api_gateway:availability:rate5m
+        expr: |
+          sum(rate(http_requests_total{service="api-gateway",code!~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{service="api-gateway"}[5m]))
+
+      - record: sli:api_gateway:availability:rate1h
+        expr: |
+          sum(rate(http_requests_total{service="api-gateway",code!~"5.."}[1h]))
+          /
+          sum(rate(http_requests_total{service="api-gateway"}[1h]))
+
+      - record: sli:api_gateway:availability:rate6h
+        expr: |
+          sum(rate(http_requests_total{service="api-gateway",code!~"5.."}[6h]))
+          /
+          sum(rate(http_requests_total{service="api-gateway"}[6h]))
+
+      - record: sli:api_gateway:availability:rate1d
+        expr: |
+          sum(rate(http_requests_total{service="api-gateway",code!~"5.."}[1d]))
+          /
+          sum(rate(http_requests_total{service="api-gateway"}[1d]))
+
+      - record: sli:api_gateway:availability:rate30d
+        expr: |
+          sum(rate(http_requests_total{service="api-gateway",code!~"5.."}[30d]))
+          /
+          sum(rate(http_requests_total{service="api-gateway"}[30d]))
+
+      # --- API Gateway Latency SLI ---
+      - record: sli:api_gateway:latency_p99:rate5m
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket{service="api-gateway"}[5m])) by (le)
+          )
+
+      - record: sli:api_gateway:latency_p50:rate5m
+        expr: |
+          histogram_quantile(0.50,
+            sum(rate(http_request_duration_seconds_bucket{service="api-gateway"}[5m])) by (le)
+          )
+
+      # --- Error Budget Burn Rate ---
+      - record: slo:api_gateway:error_budget_remaining:ratio
+        expr: |
+          1 - (
+            (1 - sli:api_gateway:availability:rate30d)
+            /
+            (1 - 0.9995)
+          )
+
+      # Multi-window burn rate for alerting
+      - record: slo:api_gateway:burn_rate:5m
+        expr: |
+          (1 - sli:api_gateway:availability:rate5m) / (1 - 0.9995)
+
+      - record: slo:api_gateway:burn_rate:1h
+        expr: |
+          (1 - sli:api_gateway:availability:rate1h) / (1 - 0.9995)
+
+      - record: slo:api_gateway:burn_rate:6h
+        expr: |
+          (1 - sli:api_gateway:availability:rate6h) / (1 - 0.9995)
+
+      # --- Payment Service Availability SLI ---
+      - record: sli:payment:availability:rate5m
+        expr: |
+          sum(rate(grpc_server_handled_total{service="payment",grpc_code!="Internal"}[5m]))
+          /
+          sum(rate(grpc_server_handled_total{service="payment"}[5m]))
+
+      - record: sli:payment:availability:rate1h
+        expr: |
+          sum(rate(grpc_server_handled_total{service="payment",grpc_code!="Internal"}[1h]))
+          /
+          sum(rate(grpc_server_handled_total{service="payment"}[1h]))
+
+      - record: slo:payment:burn_rate:5m
+        expr: |
+          (1 - sli:payment:availability:rate5m) / (1 - 0.9999)
+
+      - record: slo:payment:burn_rate:1h
+        expr: |
+          (1 - sli:payment:availability:rate1h) / (1 - 0.9999)
